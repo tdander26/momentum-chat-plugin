@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Momentum Chat
  * Description: AI chat assistant for Momentum Health & Wellness. Answers questions and helps patients book appointments via TidyCal.
- * Version: 0.2.10
+ * Version: 0.2.11
  * Author: Dr. Todd Anderson
  * License: GPL-2.0+
  * GitHub Plugin URI: tdander26/momentum-chat-plugin
@@ -16,9 +16,26 @@ if ( ! defined( 'ABSPATH' ) ) {
 define( 'MOMENTUM_CHAT_VERSION', '0.1.0' );
 define( 'MOMENTUM_CHAT_PATH', plugin_dir_path( __FILE__ ) );
 define( 'MOMENTUM_CHAT_URL', plugin_dir_url( __FILE__ ) );
+define( 'MOMENTUM_CHAT_DEFAULT_MODEL', 'google/gemini-3.5-flash-lite' );
+define( 'MOMENTUM_CHAT_DEFAULT_FALLBACK_MODEL', 'google/gemini-2.5-flash' );
 
 require_once MOMENTUM_CHAT_PATH . 'includes/admin.php';
 require_once MOMENTUM_CHAT_PATH . 'includes/api.php';
+
+// One-time switch of saved settings to the Gemini models (v0.2.11). After this
+// runs, whatever is entered on the settings page wins.
+add_action( 'plugins_loaded', function () {
+	if ( get_option( 'momentum_chat_models_migrated' ) ) {
+		return;
+	}
+	$settings = get_option( 'momentum_chat_settings', [] );
+	if ( is_array( $settings ) && $settings ) {
+		$settings['model']          = MOMENTUM_CHAT_DEFAULT_MODEL;
+		$settings['fallback_model'] = MOMENTUM_CHAT_DEFAULT_FALLBACK_MODEL;
+		update_option( 'momentum_chat_settings', $settings );
+	}
+	update_option( 'momentum_chat_models_migrated', 1 );
+} );
 
 function momentum_chat_parse_quick_replies( $raw ) {
 	$out = [];

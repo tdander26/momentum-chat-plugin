@@ -220,12 +220,7 @@ function momentum_chat_handle_chat( WP_REST_Request $request ) {
 			'HTTP-Referer'  => home_url(),
 			'X-Title'       => get_bloginfo( 'name' ),
 		],
-		'body'    => wp_json_encode( [
-			'model'       => $settings['model'] ?? 'qwen/qwen-2.5-72b-instruct',
-			'messages'    => $clean,
-			'temperature' => 0.4,
-			'max_tokens'  => 600,
-		] ),
+		'body'    => wp_json_encode( momentum_chat_build_request_body( $settings, $clean ) ),
 	] );
 
 	if ( is_wp_error( $response ) ) {
@@ -273,6 +268,35 @@ function momentum_chat_handle_chat( WP_REST_Request $request ) {
 		'reply' => $reply,
 		'tool'  => $tool,
 	];
+}
+
+/**
+ * OpenRouter request body. Uses the primary model with an optional fallback
+ * via OpenRouter's `models` list, which retries the next model automatically
+ * if the first one errors, is rate-limited or is down.
+ */
+function momentum_chat_build_request_body( $settings, $messages ) {
+	$primary  = ! empty( $settings['model'] ) ? $settings['model'] : MOMENTUM_CHAT_DEFAULT_MODEL;
+	$fallback = $settings['fallback_model'] ?? MOMENTUM_CHAT_DEFAULT_FALLBACK_MODEL;
+
+	$body = [
+		'model'       => $primary,
+		'messages'    => $messages,
+		'temperature' => 0.4,
+		'max_tokens'  => 1000,
+		// Gemini Flash models "think" by default; keep it light so replies stay
+		// fast and thinking tokens don't eat the reply budget.
+		'reasoning'   => [
+			'effort'  => 'low',
+			'exclude' => true,
+		],
+	];
+
+	if ( $fallback && $fallback !== $primary ) {
+		$body['models'] = [ $primary, $fallback ];
+	}
+
+	return $body;
 }
 
 function momentum_chat_handle_slots( WP_REST_Request $request ) {

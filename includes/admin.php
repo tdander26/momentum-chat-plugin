@@ -134,7 +134,8 @@ function momentum_chat_sanitize_settings( $input ) {
 	return [
 		'enabled'             => ! empty( $input['enabled'] ) ? 1 : 0,
 		'openrouter_key'      => sanitize_text_field( $input['openrouter_key'] ?? '' ),
-		'model'               => sanitize_text_field( $input['model'] ?? 'qwen/qwen-2.5-72b-instruct' ),
+		'model'               => sanitize_text_field( $input['model'] ?? MOMENTUM_CHAT_DEFAULT_MODEL ),
+		'fallback_model'      => sanitize_text_field( $input['fallback_model'] ?? '' ),
 		'tidycal_token'       => sanitize_text_field( $input['tidycal_token'] ?? '' ),
 		'tidycal_booking_url' => esc_url_raw( $input['tidycal_booking_url'] ?? '' ),
 		'tidycal_type_new'    => absint( $input['tidycal_type_new'] ?? 0 ),
@@ -256,8 +257,15 @@ function momentum_chat_render_settings() {
 				<tr>
 					<th scope="row">Model</th>
 					<td>
-						<input type="text" class="regular-text" name="momentum_chat_settings[model]" value="<?php echo esc_attr( $s['model'] ?? 'qwen/qwen-2.5-72b-instruct' ); ?>">
-						<p class="description">Default: <code>qwen/qwen-2.5-72b-instruct</code>. Cheaper alternative: <code>qwen/qwen-2.5-7b-instruct</code> (often free). Quality alternative: <code>google/gemini-flash-1.5</code>.</p>
+						<input type="text" class="regular-text" name="momentum_chat_settings[model]" value="<?php echo esc_attr( $s['model'] ?? MOMENTUM_CHAT_DEFAULT_MODEL ); ?>">
+						<p class="description">OpenRouter model ID. Default: <code><?php echo esc_html( MOMENTUM_CHAT_DEFAULT_MODEL ); ?></code>.</p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row">Backup model</th>
+					<td>
+						<input type="text" class="regular-text" name="momentum_chat_settings[fallback_model]" value="<?php echo esc_attr( $s['fallback_model'] ?? MOMENTUM_CHAT_DEFAULT_FALLBACK_MODEL ); ?>">
+						<p class="description">Used automatically if the main model errors or is unavailable. Default: <code><?php echo esc_html( MOMENTUM_CHAT_DEFAULT_FALLBACK_MODEL ); ?></code>. Leave blank for no backup.</p>
 					</td>
 				</tr>
 				<tr>
