@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MOMENTUM_CHAT_VERSION', '0.1.0' );
+define( 'MOMENTUM_CHAT_VERSION', '0.2.11' );
 define( 'MOMENTUM_CHAT_PATH', plugin_dir_path( __FILE__ ) );
 define( 'MOMENTUM_CHAT_URL', plugin_dir_url( __FILE__ ) );
 define( 'MOMENTUM_CHAT_DEFAULT_MODEL', 'google/gemini-3.5-flash-lite' );
