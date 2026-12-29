@@ -210,6 +210,10 @@ function momentum_chat_handle_chat( WP_REST_Request $request ) {
 		$system_prompt .= "\n\n=== PRACTICE INFO (your only source of truth) ===\n" . $settings['practice_info'];
 	}
 
+	// The model has no clock: tell it today's date (site time zone) so
+	// "tomorrow" and "this week" resolve to the right days.
+	$system_prompt .= "\n\nToday is " . wp_date( 'l, F j, Y' ) . ' (local time ' . wp_date( 'g:i A' ) . ').';
+
 	array_unshift( $clean, [ 'role' => 'system', 'content' => $system_prompt ] );
 
 	$response = wp_remote_post( 'https://openrouter.ai/api/v1/chat/completions', [
@@ -235,7 +239,8 @@ function momentum_chat_handle_chat( WP_REST_Request $request ) {
 	if ( $http_code >= 400 ) {
 		$msg = $body['error']['message'] ?? "HTTP $http_code";
 		error_log( 'Momentum Chat: OpenRouter error - ' . $msg );
-		return new WP_Error( 'upstream_error', 'Chat service error: ' . $msg, [ 'status' => 502 ] );
+		// Details go to the PHP error log only; visitors get a plain message.
+		return new WP_Error( 'upstream_error', "I'm having trouble connecting right now. Please try again in a moment.", [ 'status' => 502 ] );
 	}
 
 	$reply = $body['choices'][0]['message']['content'] ?? '';
