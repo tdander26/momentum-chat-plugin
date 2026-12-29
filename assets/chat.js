@@ -324,6 +324,7 @@
 					addMessage('assistant', data.reply);
 				}
 				if (data.tool && data.tool.action === 'fetch_slots') {
+					state.timeframe = (data.tool.timeframe || '').toString();
 					showTyping();
 					fetchSlots();
 				} else {
@@ -344,6 +345,7 @@
 	function fetchSlots(startsAfter, moreBtn) {
 		var payload = { session_id: state.sessionId };
 		if (startsAfter) payload.starts_after = startsAfter;
+		if (state.timeframe) payload.timeframe = state.timeframe;
 		fetch(MomentumChat.restUrl + 'slots', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': MomentumChat.nonce },
@@ -357,6 +359,10 @@
 					addMessage('assistant', "I can't pull up the calendar right now (" + data.message + "). Please call the office at " + (MomentumChat.phone || 'the number on our site') + " to book.");
 				} else if (data.slots && data.slots.length) {
 					if (!startsAfter) track('slots_shown');
+					if (data.note) addMessage('assistant', data.note);
+					// Times shown are no longer limited to the asked-for window,
+					// so "Show more" should page through everything.
+					if (data.widened) state.timeframe = '';
 					addSlotButtons(data.slots, !!data.has_more);
 				} else if (startsAfter) {
 					addMessage('assistant', "Those are all the open times I see right now. Want to call the office at " + (MomentumChat.phone || 'the number on our site') + " to find something further out?");

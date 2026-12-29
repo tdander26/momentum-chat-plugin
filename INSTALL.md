@@ -27,7 +27,7 @@
 
 WordPress admin → Settings → Momentum Chat. Fill in:
 - OpenRouter API key
-- Model (default `google/gemini-3.5-flash-lite`) and Backup model (default `google/gemini-2.5-flash`, used automatically if the main model fails)
+- Model (default `google/gemini-3.5-flash-lite`) and Backup model (default `google/gemini-3.8-flash`, used automatically if the main model fails)
 - TidyCal API token
 - Base booking URL (e.g. `https://tidycal.com/drtoddanderson`)
 - Booking type IDs for new and returning patients

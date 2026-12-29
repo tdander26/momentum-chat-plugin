@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Momentum Chat
  * Description: AI chat assistant for Momentum Health & Wellness. Answers questions and helps patients book appointments via TidyCal.
- * Version: 0.2.11
+ * Version: 0.2.12
  * Author: Dr. Todd Anderson
  * License: GPL-2.0+
  * GitHub Plugin URI: tdander26/momentum-chat-plugin
@@ -13,11 +13,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MOMENTUM_CHAT_VERSION', '0.2.11' );
+define( 'MOMENTUM_CHAT_VERSION', '0.2.12' );
 define( 'MOMENTUM_CHAT_PATH', plugin_dir_path( __FILE__ ) );
 define( 'MOMENTUM_CHAT_URL', plugin_dir_url( __FILE__ ) );
 define( 'MOMENTUM_CHAT_DEFAULT_MODEL', 'google/gemini-3.5-flash-lite' );
-define( 'MOMENTUM_CHAT_DEFAULT_FALLBACK_MODEL', 'google/gemini-2.5-flash' );
+define( 'MOMENTUM_CHAT_DEFAULT_FALLBACK_MODEL', 'google/gemini-3.8-flash' );
 
 require_once MOMENTUM_CHAT_PATH . 'includes/admin.php';
 require_once MOMENTUM_CHAT_PATH . 'includes/api.php';
@@ -36,6 +36,33 @@ add_action( 'plugins_loaded', function () {
 	}
 	update_option( 'momentum_chat_models_migrated', 1 );
 } );
+
+// Models OpenRouter has shut down. A saved setting that still names one is
+// swapped for the current default on load, so a retired model can never take
+// the chat down again the way google/gemini-2.5-flash did in Dec 2026.
+function momentum_chat_retired_models() {
+	return [ 'google/gemini-2.5-flash', 'google/gemini-2.5-pro', 'google/gemini-2.5-flash-lite' ];
+}
+
+add_action( 'plugins_loaded', function () {
+	$settings = get_option( 'momentum_chat_settings', [] );
+	if ( ! is_array( $settings ) || ! $settings ) {
+		return;
+	}
+	$retired = momentum_chat_retired_models();
+	$changed = false;
+	if ( in_array( $settings['model'] ?? '', $retired, true ) ) {
+		$settings['model'] = MOMENTUM_CHAT_DEFAULT_MODEL;
+		$changed           = true;
+	}
+	if ( in_array( $settings['fallback_model'] ?? '', $retired, true ) ) {
+		$settings['fallback_model'] = MOMENTUM_CHAT_DEFAULT_FALLBACK_MODEL;
+		$changed                    = true;
+	}
+	if ( $changed ) {
+		update_option( 'momentum_chat_settings', $settings );
+	}
+}, 11 );
 
 function momentum_chat_parse_quick_replies( $raw ) {
 	$out = [];

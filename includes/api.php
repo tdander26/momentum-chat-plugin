@@ -210,6 +210,10 @@ function momentum_chat_handle_chat( WP_REST_Request $request ) {
 		$system_prompt .= "\n\n=== PRACTICE INFO (your only source of truth) ===\n" . $settings['practice_info'];
 	}
 
+	// The model has no clock: tell it today's date (site time zone) so
+	// "tomorrow" and "this week" resolve to the right days.
+	$system_prompt .= "\n\nToday is " . wp_date( 'l, F j, Y' ) . ' (local time ' . wp_date( 'g:i A' ) . ').';
+
 	array_unshift( $clean, [ 'role' => 'system', 'content' => $system_prompt ] );
 
 	$response = wp_remote_post( 'https://openrouter.ai/api/v1/chat/completions', [
@@ -235,7 +239,8 @@ function momentum_chat_handle_chat( WP_REST_Request $request ) {
 	if ( $http_code >= 400 ) {
 		$msg = $body['error']['message'] ?? "HTTP $http_code";
 		error_log( 'Momentum Chat: OpenRouter error - ' . $msg );
-		return new WP_Error( 'upstream_error', 'Chat service error: ' . $msg, [ 'status' => 502 ] );
+		// Details go to the PHP error log only; visitors get a plain message.
+		return new WP_Error( 'upstream_error', "I'm having trouble connecting right now. Please try again in a moment.", [ 'status' => 502 ] );
 	}
 
 	$reply = $body['choices'][0]['message']['content'] ?? '';
@@ -346,8 +351,31 @@ function momentum_chat_handle_slots( WP_REST_Request $request ) {
 
 	$body  = json_decode( wp_remote_retrieve_body( $response ), true );
 	$slots = $body['data'] ?? $body ?? [];
+	$slots = is_array( $slots ) ? array_values( array_filter( $slots, function ( $s ) {
+		return is_array( $s ) && isset( $s['starts_at'] );
+	} ) ) : [];
 
-	$wp_tz    = wp_timezone();
+	$wp_tz = wp_timezone();
+
+	// Honor the visitor's timeframe ("this week", "tomorrow", "mornings"...).
+	// If nothing fits, say so and show the soonest times instead of silently
+	// listing later dates.
+	$timeframe = sanitize_text_field( (string) $request->get_param( 'timeframe' ) );
+	$note      = '';
+	$widened   = false;
+	$filter    = momentum_chat_timeframe_filter( $timeframe, $wp_tz );
+	if ( $filter ) {
+		$matching = array_values( array_filter( $slots, function ( $s ) use ( $filter ) {
+			return $filter( $s['starts_at'] );
+		} ) );
+		if ( $matching ) {
+			$slots = $matching;
+		} elseif ( $slots ) {
+			$note    = momentum_chat_empty_timeframe_note( $timeframe );
+			$widened = true;
+		}
+	}
+
 	$out      = [];
 	$has_more = count( $slots ) > 10;
 	foreach ( array_slice( $slots, 0, 10 ) as $slot ) {
@@ -376,7 +404,98 @@ function momentum_chat_handle_slots( WP_REST_Request $request ) {
 	return [
 		'slots'    => $out,
 		'has_more' => $has_more,
+		'note'     => $note,
+		'widened'  => $widened,
 	];
+}
+
+/**
+ * Turn a free-text timeframe into a slot predicate in the site time zone.
+ * Returns null when nothing is recognized (show the soonest times).
+ */
+function momentum_chat_timeframe_filter( $timeframe, DateTimeZone $tz ) {
+	$t = strtolower( (string) $timeframe );
+	if ( '' === $t ) {
+		return null;
+	}
+	$preds = [];
+	$now   = new DateTimeImmutable( 'now', $tz );
+	$today = $now->setTime( 0, 0 );
+
+	$days  = [ 'monday' => 1, 'tuesday' => 2, 'wednesday' => 3, 'thursday' => 4, 'friday' => 5, 'saturday' => 6, 'sunday' => 7 ];
+	$wanted = [];
+	foreach ( $days as $name => $n ) {
+		if ( false !== strpos( $t, $name ) ) {
+			$wanted[] = $n;
+		}
+	}
+	if ( $wanted ) {
+		$preds[] = function ( DateTimeImmutable $d ) use ( $wanted ) {
+			return in_array( (int) $d->format( 'N' ), $wanted, true );
+		};
+	}
+
+	if ( false !== strpos( $t, 'morning' ) ) {
+		$preds[] = function ( DateTimeImmutable $d ) { return (int) $d->format( 'G' ) < 12; };
+	} elseif ( false !== strpos( $t, 'afternoon' ) ) {
+		$preds[] = function ( DateTimeImmutable $d ) { return (int) $d->format( 'G' ) >= 12; };
+	} elseif ( false !== strpos( $t, 'evening' ) ) {
+		$preds[] = function ( DateTimeImmutable $d ) { return (int) $d->format( 'G' ) >= 17; };
+	}
+
+	$week_start = $today->modify( '-' . ( (int) $today->format( 'N' ) - 1 ) . ' days' );
+	$range      = null;
+	if ( false !== strpos( $t, 'tomorrow' ) ) {
+		$range = [ $today->modify( '+1 day' ), $today->modify( '+2 days' ) ];
+	} elseif ( false !== strpos( $t, 'today' ) ) {
+		$range = [ $today, $today->modify( '+1 day' ) ];
+	} elseif ( false !== strpos( $t, 'next week' ) ) {
+		$range = [ $week_start->modify( '+7 days' ), $week_start->modify( '+14 days' ) ];
+	} elseif ( false !== strpos( $t, 'this week' ) ) {
+		$range = [ $today, $week_start->modify( '+7 days' ) ];
+	} elseif ( false !== strpos( $t, 'next month' ) ) {
+		$first = $today->modify( 'first day of next month' );
+		$range = [ $first, $first->modify( 'first day of next month' ) ];
+	}
+	if ( $range ) {
+		$preds[] = function ( DateTimeImmutable $d ) use ( $range ) {
+			return $d >= $range[0] && $d < $range[1];
+		};
+	}
+
+	if ( ! $preds ) {
+		return null;
+	}
+	return function ( $iso ) use ( $preds, $tz ) {
+		try {
+			$d = ( new DateTimeImmutable( $iso, new DateTimeZone( 'UTC' ) ) )->setTimezone( $tz );
+		} catch ( Exception $e ) {
+			return false;
+		}
+		foreach ( $preds as $p ) {
+			if ( ! $p( $d ) ) {
+				return false;
+			}
+		}
+		return true;
+	};
+}
+
+/** Note shown above the soonest times when the asked-for timeframe has none. */
+function momentum_chat_empty_timeframe_note( $timeframe ) {
+	$t      = strtolower( (string) $timeframe );
+	$closed = array_values( array_filter( [ 'friday', 'saturday', 'sunday' ], function ( $d ) use ( $t ) {
+		return false !== strpos( $t, $d );
+	} ) );
+	if ( $closed ) {
+		return "We're only in Monday through Thursday, so there are no " . implode( ' or ', array_map( 'ucfirst', $closed ) ) . ' times. Here are the soonest openings:';
+	}
+	foreach ( [ 'tomorrow', 'today', 'this week', 'next week', 'next month' ] as $phrase ) {
+		if ( false !== strpos( $t, $phrase ) ) {
+			return "I don't see any openings {$phrase}. Here are the soonest times:";
+		}
+	}
+	return "I don't see any openings that match that. Here are the soonest times:";
 }
 
 function momentum_chat_handle_booking_link( WP_REST_Request $request ) {
